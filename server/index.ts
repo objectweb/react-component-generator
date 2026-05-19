@@ -231,7 +231,10 @@ async function callAnthropicStream(prompt: string, apiKey: string): Promise<Read
           buffer = lines.pop() ?? '';
 
           for (const line of lines) {
-            const parsed = parseAnthropicSSELine(line);
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+
+            const parsed = parseAnthropicSSELine(trimmed);
             if (parsed?.type === 'text') {
               fullText += parsed.text;
               controller.enqueue(sseChunk({ type: 'chunk', text: parsed.text }));
@@ -244,9 +247,19 @@ async function callAnthropicStream(prompt: string, apiKey: string): Promise<Read
           }
         }
 
+        // 최종 버퍼 플러시
+        if (buffer.trim()) {
+          const parsed = parseAnthropicSSELine(buffer.trim());
+          if (parsed?.type === 'text') {
+            fullText += parsed.text;
+          }
+        }
+
         if (fullText) {
           const code = ensureRenderCall(stripCodeFences(fullText));
           controller.enqueue(sseChunk({ type: 'done', code }));
+        } else {
+          controller.enqueue(sseChunk({ type: 'error', message: '생성된 코드가 없습니다.' }));
         }
         controller.close();
       } catch (err) {
@@ -296,9 +309,12 @@ async function callGoogleStream(prompt: string, apiKey: string): Promise<Readabl
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
 
-          for (const line of lines.filter((l) => l.trim())) {
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+
             try {
-              const chunk = JSON.parse(line);
+              const chunk = JSON.parse(trimmed);
               const parsed = parseGoogleStreamChunk(chunk);
               if (parsed?.type === 'text') {
                 fullText += parsed.text;
@@ -314,8 +330,29 @@ async function callGoogleStream(prompt: string, apiKey: string): Promise<Readabl
           }
         }
 
-        const code = ensureRenderCall(stripCodeFences(fullText));
-        controller.enqueue(sseChunk({ type: 'done', code }));
+        // 최종 버퍼 플러시
+        if (buffer.trim()) {
+          try {
+            const chunk = JSON.parse(buffer.trim());
+            const parsed = parseGoogleStreamChunk(chunk);
+            if (parsed?.type === 'text') {
+              fullText += parsed.text;
+            } else if (parsed?.type === 'maxTokens') {
+              controller.enqueue(sseChunk({ type: 'error', message: '생성된 코드가 너무 길어 잘렸습니다. 더 간단한 컴포넌트를 요청해주세요.' }));
+              controller.close();
+              return;
+            }
+          } catch {
+            // skip parsing errors on final flush
+          }
+        }
+
+        if (fullText) {
+          const code = ensureRenderCall(stripCodeFences(fullText));
+          controller.enqueue(sseChunk({ type: 'done', code }));
+        } else {
+          controller.enqueue(sseChunk({ type: 'error', message: '생성된 코드가 없습니다.' }));
+        }
         controller.close();
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unknown error';

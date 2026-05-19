@@ -55,19 +55,25 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
+      const processBuffer = (isFinal = false) => {
         const lines = buffer.split('\n\n');
-        buffer = lines.pop() ?? '';
+
+        if (!isFinal && lines.length > 1) {
+          // 마지막 항목은 불완전할 수 있으므로 버퍼에 유지
+          buffer = lines.pop() ?? '';
+        } else if (isFinal) {
+          buffer = '';
+        }
 
         for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data: ')) continue;
 
           try {
-            const payload = JSON.parse(line.slice(6));
+            const jsonStr = trimmed.slice(6).trim();
+            if (!jsonStr) continue;
+
+            const payload = JSON.parse(jsonStr);
 
             if (payload.type === 'chunk') {
               setComponents((prev) =>
@@ -95,13 +101,25 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
             }
           } catch (err) {
             if (err instanceof SyntaxError) {
-              // JSON 파싱 에러, 무시하고 계속
+              console.warn('SSE JSON parse error:', trimmed, err.message);
             } else {
               throw err;
             }
           }
         }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        processBuffer(false);
       }
+
+      // 최종 버퍼 플러시 (스트림 종료 후 남은 데이터 처리)
+      buffer += decoder.decode();
+      processBuffer(true);
     } catch (err) {
       // 오류 시 플레이스홀더 제거
       setComponents((prev) => prev.filter((c) => c.id !== id));
