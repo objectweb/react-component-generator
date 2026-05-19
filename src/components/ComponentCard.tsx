@@ -55,8 +55,10 @@ export function ComponentCard({ component, onRemove, onRegenerate, isLoading }: 
         <button
           className={`tab ${activeTab === 'preview' ? 'tab--active' : ''}`}
           onClick={() => setActiveTab('preview')}
+          disabled={component.isStreaming}
+          title={component.isStreaming ? '생성이 완료될 때까지 미리보기를 볼 수 없습니다' : undefined}
         >
-          미리보기
+          미리보기 {component.isStreaming && '(생성 중...)'}
         </button>
         <button
           className={`tab ${activeTab === 'code' ? 'tab--active' : ''}`}
@@ -66,10 +68,13 @@ export function ComponentCard({ component, onRemove, onRegenerate, isLoading }: 
         </button>
       </div>
       <div className="card-content">
-        {activeTab === 'preview' ? (
+        {activeTab === 'preview' && !component.isStreaming ? (
           <LivePreview key={previewKey} code={component.code} />
         ) : (
-          <CodeView code={component.code} />
+          <CodeView
+            code={component.isStreaming ? component.streamingCode : component.code}
+            isStreaming={component.isStreaming}
+          />
         )}
       </div>
     </div>

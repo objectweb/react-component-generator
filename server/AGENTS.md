@@ -15,7 +15,7 @@ Bun-native HTTP server (`Bun.serve`) that proxies generation requests to Anthrop
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/api/config` | Returns `{ envKeys: { anthropic: bool, google: bool } }` — tells frontend which keys are available |
-| POST | `/api/generate` | Accepts `{ prompt, provider, apiKey? }`, returns `{ code }` |
+| POST | `/api/generate` | Accepts `{ prompt, provider, apiKey?, stream? }`, returns `{ code }` JSON (non-streaming) or SSE stream (streaming mode) |
 
 All responses must include `CORS_HEADERS`. OPTIONS preflight must return 200 with `CORS_HEADERS`.
 
@@ -45,6 +45,24 @@ If adding a new AI provider, apply both post-processing steps to its output.
 - Missing API key → return 400 with provider-specific env var name in message.
 - All other errors → return 500 with `err.message` (sanitize before shipping if key details could appear).
 
+## Streaming
+
+The `/api/generate` endpoint supports streaming responses via Server-Sent Events (SSE).
+
+**Non-streaming mode** (default): `stream: false` or omitted
+- Request: `POST /api/generate` with body `{ prompt, provider, apiKey? }`
+- Response: `{ code }` as JSON object
+- Behavior: Returns full code after LLM completes
+
+**Streaming mode**: `stream: true`
+- Request: `POST /api/generate` with body `{ prompt, provider, apiKey?, stream: true }`
+- Response: `text/event-stream` SSE with events:
+  - `{"type":"chunk","text":"..."}` — incremental raw text tokens from LLM
+  - `{"type":"done","code":"..."}` — final post-processed code (after stripCodeFences + ensureRenderCall)
+  - `{"type":"error","message":"..."}` — error event with error description
+
+Frontend must NOT use chunk.text directly with react-live; react-live requires the full code from done event before rendering.
+
 ## Local Golden Rules
 
 Do:
@@ -53,5 +71,4 @@ Do:
 
 Don't:
 - Do not add authentication/session middleware — this is a local dev proxy only.
-- Do not stream responses; react-live needs the full code string before rendering.
 - Do not change the port without updating `vite.config.ts` proxy configuration.
