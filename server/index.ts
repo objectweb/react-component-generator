@@ -55,9 +55,6 @@ const ENV_KEYS: Record<Provider, string | undefined> = {
   google: process.env.GOOGLE_API_KEY,
 };
 
-function resolveApiKey(provider: Provider, clientKey?: string): string | null {
-  return clientKey || ENV_KEYS[provider] || null;
-}
 
 async function callAnthropic(prompt: string, apiKey: string): Promise<string> {
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -126,22 +123,7 @@ async function callGoogle(prompt: string, apiKey: string): Promise<string> {
   );
 }
 
-function stripCodeFences(text: string): string {
-  return text
-    .replace(/^```(?:jsx|tsx|javascript|typescript)?\n?/gm, '')
-    .replace(/```$/gm, '')
-    .trim();
-}
-
-function ensureRenderCall(code: string): string {
-  if (/\brender\s*\(/.test(code)) return code;
-
-  const match = code.match(/(?:const|function)\s+([A-Z]\w+)/);
-  if (match) {
-    return `${code}\n\nrender(<${match[1]} />);`;
-  }
-  return code;
-}
+import { stripCodeFences, ensureRenderCall, resolveApiKey as resolveApiKeyUtil } from './utils';
 
 const server = Bun.serve({
   port: 3002,
@@ -172,7 +154,7 @@ const server = Bun.serve({
           provider?: Provider;
         };
 
-        const resolvedKey = resolveApiKey(provider, apiKey);
+        const resolvedKey = resolveApiKeyUtil(provider, apiKey, ENV_KEYS);
 
         if (!resolvedKey) {
           return Response.json(
